@@ -895,7 +895,6 @@ def postprocess_inp(
     else:
         raise ValueError(f"Unsupported load_case: {load_case}")
 
-
     # --- interactions ---
     if tie_constraint:
         # --- tie surfaces
@@ -942,7 +941,6 @@ def postprocess_inp(
 
     for rp, dof, val in bc:
         out.append(f"{rp}, {dof}, {dof}, {val}\n")
-
 
     # --- OUTPUT ---
     out.append("**\n")

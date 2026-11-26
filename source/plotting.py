@@ -46,5 +46,28 @@ def plot_material_model(replicates, x, y, df_meta, max_strain: float, filepath: 
     return None
 
 
+def plot_slice(data, title, axis=2, idx=None, cmap="gray", filepath: str = "", show_scale: bool = False):
+    if idx is None:
+        idx = data.shape[axis] // 2
+
+    if axis == 0:
+        img = data[idx, :, :]
+    elif axis == 1:
+        img = data[:, idx, :]
+    else:
+        img = data[:, :, idx]
+
+    plt.figure(figsize=(5, 5))
+    plt.imshow(img.T, origin="lower", cmap=cmap)
+    plt.title(title)
+    plt.axis("equal")
+    if show_scale:
+        plt.colorbar()
+    plt.axis("off")
+    plt.tight_layout()
+    plt.savefig(filepath, dpi=300)
+    plt.close()
+
+
 if __name__ == "__main__":
     exit()

@@ -11,6 +11,7 @@ from skimage.measure import marching_cubes
 
 from source.abaqus import postprocess_inp
 from source.timer import timer
+from source.plotting import plot_slice
 
 ROOT = Path(__file__).resolve().parents[1]
 FREECAD_WORKER = str(ROOT / "source" / "freecad_utils.py")
@@ -108,12 +109,23 @@ def _split_parts(poly: pv.PolyData):
     return parts
 
 
-def periodic_iso_surfaces(field, min_area: float = 50.0, step_size: int = 2) -> List[pv.PolyData]:
+def periodic_iso_surfaces(
+    field,
+    min_area: float = 50.0,
+    step_size: int = 2,
+    show: bool = False,
+) -> List[pv.PolyData]:
+
+    nx, ny, nz = field.shape
 
     # --- tile field ---
     tiled = np.tile(field, (3, 3, 3)).astype(np.float32)
-    nx, ny, nz = field.shape
+
+    if show:
+        plot_slice(tiled, "3 x 3 x 3 tiled field", axis=2, idx=nz-1, filepath="field_tiled")
+
     x, y, z = np.indices(tiled.shape)
+    orig = tiled.copy()
 
     # --- zero out outer region ---
     tiled[
@@ -122,18 +134,44 @@ def periodic_iso_surfaces(field, min_area: float = 50.0, step_size: int = 2) -> 
         (z < nz * 0.85) | (z > nz * 2.15)
     ] = 0.0
 
+    orig[
+        (x < nx) | (x > nx * 2) |
+        (y < ny) | (y > ny * 2) |
+        (z < nz) | (z > nz * 2)
+    ] = 0.0
+
+    if show:
+        plot_slice(orig, "Original Field Padded", axis=2, idx=nz*2-1, filepath="field_original")
+        plot_slice(tiled, "Trimmed Tiled Field", axis=2, idx=nz-1, filepath="field_trimmed")
+
     # --- signed distance field ---
     mask = tiled > 0.5
+
     phi = distance_transform_edt(mask) - distance_transform_edt(~mask)
 
+    if show:
+        plot_slice(phi, "Signed Distance Field", axis=2, idx=nz-1, cmap="viridis", filepath="field_sdf", show_scale=True)
+
     # --- marching cubes ---
-    verts_zyx, faces, _, _ = marching_cubes(phi, level=0.0, step_size=step_size, allow_degenerate=False)
+    verts_zyx, faces, _, _ = marching_cubes(
+        phi,
+        level=0.0,
+        step_size=step_size,
+        allow_degenerate=False,
+    )
+
     verts_xyz = verts_zyx[:, [2, 1, 0]]
     faces_pv = np.c_[np.full(len(faces), 3), faces].astype(np.int64).ravel()
     surf = pv.PolyData(verts_xyz, faces_pv)
 
     # --- split into connected components ---
-    return [p for p in _split_parts(surf) if float(p.area) >= min_area]
+    parts = [p for p in _split_parts(surf) if float(p.area) >= min_area]
+
+    if show:
+        print(f"Number of connected components after filtering: {len(parts)}")
+        print("Areas:", [float(p.area) for p in parts])
+
+    return parts
 
 
 def mesh_3d(
@@ -151,8 +189,6 @@ def mesh_3d(
     load_case: Literal["Tensile-X", "Tensile-Y", "Tensile-Z"] = "Tensile-X",
     strain: float = 0.03,
     show: bool = False,
-    # mat_a: str = None,
-    # mat_b: str = None,
     tie_constraint: bool = False,
     linear_mat: bool = False,
     static_solver: bool = False,
@@ -163,6 +199,7 @@ def mesh_3d(
         raise ValueError("Algorithm must be either frontal, delaunay or hxt!")
 
     stl_path = str(ROOT / "temp" / f"{name_model}.stl")
+    msh_path = str(ROOT / "temp" / f"{name_model}.msh")
     inp_path = str(ROOT / "temp" / f"{name_model}.inp")
     out_path = inp_path.replace(".inp", "_post.inp")
     a_path = str(ROOT / "temp" / f"{name_model}_{name_phase_a}.step")
@@ -198,7 +235,7 @@ def mesh_3d(
     gmsh.option.setNumber("General.Verbosity", 0)
 
     with timer("MARSHING CUBES"):
-        parts = periodic_iso_surfaces(field, step_size=max(1, nx // 32))
+        parts = periodic_iso_surfaces(field, step_size=max(1, nx // 32), show=show)  # TODO nx // 32
 
         # keep only the dominant connected component
         # parts = sorted(parts, key=lambda p: float(p.area), reverse=True)
@@ -210,14 +247,39 @@ def mesh_3d(
         merged = pv.merge(parts)
         merged.save(stl_path)
 
+    if show:
+        p = pv.Plotter()
+        box = pv.Box(bounds=(0, nx, 0, ny, 0, nz))
+        p.add_mesh(
+            merged,
+            show_edges=False,
+            color="white",
+            scalars=None,
+        )
+        p.add_mesh(
+            box,
+            color="red",
+            style="wireframe",
+            line_width=3,
+            render_lines_as_tubes=True,
+        )
+        p.add_axes()
+        p.show()
+
     with timer("FREECAD STEP"):
         stl_to_step(stl_path, a_path, b_path, nx, ny, nz)
 
     with timer("GMSH LOAD A"):
         a_tags = _import_and_get_new_volume_tags(a_path)
 
+    if show:
+        gmsh.fltk.run()
+
     with timer("GMSH LOAD B"):
         b_tags = _import_and_get_new_volume_tags(b_path)
+
+    if show:
+        gmsh.fltk.run()
 
     with timer("GMSH SETUP"):
         gmsh.model.occ.synchronize()
@@ -234,7 +296,12 @@ def mesh_3d(
         gmsh.model.mesh.generate(mesh_level)
 
     with timer("STORE RVE"):
+        gmsh.write(msh_path)
         gmsh.write(inp_path)
+
+    if show:
+        gmsh.initialize()
+        gmsh.open(msh_path)
 
     if show:
         gmsh.fltk.run()

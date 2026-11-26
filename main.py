@@ -13,27 +13,28 @@ if __name__ == "__main__":
 
     rho_pp = 0.95  # g/cm³
     rho_ps = 1.07  # g/cm³
-    md_out_size = 6.73 * 1e-5  # 673 armstrong
+    md_out_size = 0.3 * 1e-3  # 140 * 1e-3  # 6.73 * 1e-5  # 673 armstrong  # TODO CHANGE BACK TO ORIGINAL SIZE
     out_size = 50.0 * 1e-3  # microns RVE box size
     out_shape = 128  # voxels rve size
     out_dim = 3
 
-    dir_path = os.path.join("data", "microstructures", "md_zellen")
+    dir_path = os.path.join("data", "microstructures", "md_zellen_neu")
     for i, f in enumerate(os.listdir(dir_path)):
         filepath = os.path.join(dir_path, f)
 
         vf_pp = int(f.split("-")[1][2:4])
         vf_ps = int(f.split("-")[2][2:4])
-        print(f"{vf_pp}, {vf_ps}")
 
         # repeat: 80, disable biggest part selection...
-        if vf_pp not in [90]:
-            continue
+        # if vf_pp not in [10]:
+        #     continue
 
         if vf_pp > vf_ps and f.endswith("_PP.stl"):
             continue
         if vf_ps >= vf_pp and f.endswith("_PS.stl"):
             continue
+
+        print(f"{vf_pp}, {vf_ps}")
 
         rve_name = f"MD_{vf_pp}_{vf_ps}"
 
@@ -46,6 +47,20 @@ if __name__ == "__main__":
 
         field = field_from_stl(filepath)
 
+        # field = np.load("ss_50_50_3d.npy")  #  TODO REMOVE
+
+        # import pyvista as pv
+        # stl = pv.read(filepath)
+        # p = pv.Plotter()
+        # p.add_mesh(
+        #     stl,
+        #     show_edges=False,
+        #     color="white",
+        #     scalars=None,
+        # )
+        # p.add_axes()
+        # p.show()
+
         mesh_field(
             field=field,
             element_order=1,
@@ -53,13 +68,12 @@ if __name__ == "__main__":
             name_model=rve_name,
             spacing=md_out_size / field.shape[0],
             load_case="Tensile-X",
-            strain=0.25,
+            strain=0.50,
             name_phase_a=name_phase_a,
             name_phase_b=name_phase_b,
             tie_constraint=False,
             static_solver=False,
             linear_mat=False,
-            show=False,
         )
 
     # Segment literature reference images
